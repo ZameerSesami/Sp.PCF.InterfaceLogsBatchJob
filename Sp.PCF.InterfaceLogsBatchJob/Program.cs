@@ -147,7 +147,8 @@ namespace Sp.PCF.InterfaceLogsBatchJob
             string[] lines = File.ReadAllLines(filePath);
 
             string status = "";
-            string remarks = "";
+           // string remarks = "";
+            List<string> remarksList = new List<string>();
 
             bool hasException = false, hasFail = false, hasSuccess = false, hasNoFiles = false;
 
@@ -171,7 +172,7 @@ namespace Sp.PCF.InterfaceLogsBatchJob
                     currentTimestamp = logTimestamp.ToString("yyyy-MM-dd HH:mm:ss");
                 }
 
-                if(line.Contains("START"))
+                if (line.Contains("START"))
                 {
                     totalcount++;
                 }
@@ -180,20 +181,23 @@ namespace Sp.PCF.InterfaceLogsBatchJob
                 {
                     hasFail = true;
                     failCount++;
+
+                    remarksList.Add(currentTimestamp + " - " + ExtractMessage(line));
                 }
-                    
+
 
                 else if (line.Contains("SUCCESS"))
                 {
                     hasSuccess = true;
                     successCount++;
                 }
-                    
+
 
                 else if (line.Contains("NOFILES"))
                 {
                     hasNoFiles = true;
-                    remarks = currentTimestamp + " - " + ExtractMessage(line);
+                    //remarks = currentTimestamp + " - " + ExtractMessage(line);
+                    remarksList.Add(currentTimestamp + " - " + ExtractMessage(line));
 
                     nofilecount++;
                 }
@@ -209,80 +213,144 @@ namespace Sp.PCF.InterfaceLogsBatchJob
                 //    totalfileCount++;
                 //}
                 // ✅ Each file becomes a separate row entry
-                if (line.Contains("Downloaded file:"))
+                //if (line.Contains("Downloaded file:"))
+                //{
+
+                //    string fileWithTs = "";
+
+                //    string f = line.Split(new[] { "Downloaded file:" }, StringSplitOptions.None)[1].Trim();
+                //    if (f.Contains("Payment"))
+                //    {
+                //        //check if this is a payment file then add record count
+                //        int recordCount = 0;
+
+                //        try
+                //        {
+                //            // Full path of downloaded file
+                //            // Replace DownloadFolderPath with your actual config/app setting
+                //            string downloadFolder = ConfigurationManager.AppSettings["BLOBFolderPath"];
+                //            string subFolder = "";
+
+                //            switch (entity.ToUpper())
+                //            {
+                //                case "PCF":
+                //                    subFolder = "Payment";
+                //                    break;
+
+                //                case "SPT":
+                //                    subFolder = "PaymentSPT";
+                //                    break;
+
+                //                case "SPC":
+                //                    subFolder = "PaymentSPC";
+                //                    break;
+
+                //                default:
+                //                    subFolder = "";
+                //                    break;
+                //            }
+
+                //            string fullFilePath = Path.Combine(
+                //                downloadFolder,
+                //                subFolder,
+                //                "Processed",
+                //                logDate.ToString("yyyyMMdd"),
+                //                f
+                //            );
+
+
+                // ✅ Capture Downloaded / Uploaded files with row count
+                if (line.IndexOf("Downloaded", StringComparison.OrdinalIgnoreCase) >= 0 || line.IndexOf("Uploaded", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     string fileWithTs = "";
+                    string actionType = "";
+                    string f = "";
 
-                    string f = line.Split(new[] { "Downloaded file:" }, StringSplitOptions.None)[1].Trim();
-                    if (f.Contains("Payment"))
+                    // ✅ Downloaded
+                    if (line.IndexOf("Downloaded", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        //check if this is a payment file then add record count
-                        int recordCount = 0;
+                        actionType = "Downloaded";
 
-                        try
+                        int idx = line.IndexOf(":", line.IndexOf("Downloaded", StringComparison.OrdinalIgnoreCase));
+
+                        if (idx >= 0)
+                            f = line.Substring(idx + 1).Trim();
+                    }
+                    // ✅ Uploaded
+                    else if (line.IndexOf("Uploaded", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        actionType = "Uploaded";
+
+                        int idx = line.IndexOf(":", line.IndexOf("Uploaded", StringComparison.OrdinalIgnoreCase));
+
+                        if (idx >= 0)
+                            f = line.Substring(idx + 1).Trim();
+                    }
+
+                    // ✅ Remove accidental prefixes
+                    f = f.Replace("File:", "").Replace("file:", "").Trim();
+
+                    if (!string.IsNullOrWhiteSpace(f))
+                    {
+                        if (f.Contains("Payment"))
                         {
-                            // Full path of downloaded file
-                            // Replace DownloadFolderPath with your actual config/app setting
-                            string downloadFolder = ConfigurationManager.AppSettings["BLOBFolderPath"];
-                            string subFolder = "";
+                            int recordCount = 0;
 
-                            switch (entity.ToUpper())
+                            try
                             {
-                                case "PCF":
-                                    subFolder = "Payment";
-                                    break;
+                                string baseFolder = ConfigurationManager.AppSettings["BLOBFolderPath"];
+                                string subFolder = "";
 
-                                case "SPT":
-                                    subFolder = "PaymentSPT";
-                                    break;
+                                switch (entity.ToUpper())
+                                {
+                                    case "PCF":
+                                        subFolder = "Payment";
+                                        break;
 
-                                case "SPC":
-                                    subFolder = "PaymentSPC";
-                                    break;
+                                    case "SPT":
+                                        subFolder = "PaymentSPT";
+                                        break;
 
-                                default:
-                                    subFolder = "";
-                                    break;
+                                    case "SPC":
+                                        subFolder = "PaymentSPC";
+                                        break;
+
+                                    default:
+                                        subFolder = "";
+                                        break;
+                                }
+
+                                // ✅ Build file path
+                                string fullFilePath = Path.Combine(baseFolder, subFolder, "Processed", logDate.ToString("yyyyMMdd"), f);
+
+                                // ✅ If uploaded files are stored elsewhere
+                                // you can adjust folder logic here if needed
+
+                                if (File.Exists(fullFilePath))
+                                {
+                                    var fileLines = File.ReadAllLines(fullFilePath);
+
+                                    // Exclude header/footer
+                                    recordCount = fileLines.Length >= 2 ? fileLines.Length - 2 : fileLines.Length;
+                                }
+                            }
+                            catch
+                            {
+                                recordCount = 0;
                             }
 
-                            string fullFilePath = Path.Combine(
-                                downloadFolder,
-                                subFolder,
-                                "Processed",
-                                logDate.ToString("yyyyMMdd"),
-                                f
-                            );
-
-
-                            if (File.Exists(fullFilePath))
-                            {
-                                // Read all lines
-                                var fileLines = File.ReadAllLines(fullFilePath);
-
-                                // Exclude header row and footer row if file has data
-                                recordCount = fileLines.Length > 0 ? fileLines.Length - 2 : 0;
-                            }
+                            fileWithTs = currentTimestamp + " - " + actionType + ": " + f + " (" + recordCount + " records)";
                         }
-                        catch (Exception ex)
+                        else
                         {
-                            // Optional logging
-                            recordCount = 0;
+                            fileWithTs = currentTimestamp + " - " + actionType + ": " + f;
                         }
-                        fileWithTs = currentTimestamp + " - " + f + " (" + recordCount + " records)";
 
+                        filesWithTimestamp.Add(fileWithTs);
+
+                        totalfileCount++;
                     }
-                    else
-                    {
-                        fileWithTs = currentTimestamp + " - " + f;
-                    }
-                    
-
-                    filesWithTimestamp.Add(fileWithTs);
-
-                    totalfileCount++;
                 }
-
-
 
             }
 
@@ -321,7 +389,7 @@ namespace Sp.PCF.InterfaceLogsBatchJob
                 // join all files into multiline string
                 row["Files Processed"] = string.Join(Environment.NewLine, filesWithTimestamp);
 
-                row["Remarks"] = "";
+                row["Remarks"] = string.Join(Environment.NewLine, remarksList);
 
                 row["ProcessCount"] = totalcount;
                 row["SuccessCount"] = successCount;
@@ -333,6 +401,8 @@ namespace Sp.PCF.InterfaceLogsBatchJob
             // ✅ CASE 2: No files → single row with timestamp in remarks
             else
             {
+                
+
                 DataRow row = dt.NewRow();
 
                 row["Entity"] = entity;
@@ -340,7 +410,9 @@ namespace Sp.PCF.InterfaceLogsBatchJob
                 row["Status"] = status;
 
                 row["Files Processed"] = "-";
-                row["Remarks"] = remarks; // already includes timestamp
+                //row["Remarks"] = remarks; // already includes timestamp
+
+                row["Remarks"] = string.Join(Environment.NewLine, remarksList);
 
                 row["ProcessCount"] = totalcount;
                 row["SuccessCount"] = successCount;
@@ -384,17 +456,17 @@ namespace Sp.PCF.InterfaceLogsBatchJob
                 }
 
                 //---Summary sheet-- -
-              var summaryData = master.AsEnumerable()
-                  .GroupBy(r => r["Entity"].ToString())
-                  .Select(g => new
-                  {
-                      Entity = g.Key,
-                      Total = g.Count(),
-                      Success = g.Count(r => r["Status"].ToString() == "SUCCESS"),
-                      Fail = g.Count(r => r["Status"].ToString() == "FAIL"),
-                      Exception = g.Count(r => r["Status"].ToString() == "EXCEPTION"),
-                      NoFiles = g.Count(r => r["Status"].ToString() == "NOFILES")
-                  }).ToList();
+                var summaryData = master.AsEnumerable()
+                    .GroupBy(r => r["Entity"].ToString())
+                    .Select(g => new
+                    {
+                        Entity = g.Key,
+                        Total = g.Count(),
+                        Success = g.Count(r => r["Status"].ToString() == "SUCCESS"),
+                        Fail = g.Count(r => r["Status"].ToString() == "FAIL"),
+                        Exception = g.Count(r => r["Status"].ToString() == "EXCEPTION"),
+                        NoFiles = g.Count(r => r["Status"].ToString() == "NOFILES")
+                    }).ToList();
 
                 //var summaryData = master.AsEnumerable()
                 //.GroupBy(r => r["Entity"].ToString())
@@ -944,7 +1016,7 @@ namespace Sp.PCF.InterfaceLogsBatchJob
                 // Optional: add a row indicating folder not found
                 DataRow row = dt.NewRow();
                 row["Timestamp"] = "";
-                row["FileName"] = "Folder not found";
+                row["FileName"] = "No files found";
                 row["VendorCode"] = "";
                 dt.Rows.Add(row);
             }
@@ -972,7 +1044,7 @@ namespace Sp.PCF.InterfaceLogsBatchJob
             {
                 DataRow row = dt.NewRow();
                 row["Timestamp"] = "";
-                row["FileName"] = "Folder not found";
+                row["FileName"] = "No files found";
                 row["VendorCode"] = "";
                 row["Message"] = "";
                 dt.Rows.Add(row);
